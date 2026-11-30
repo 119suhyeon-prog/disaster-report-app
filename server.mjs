@@ -62,5 +62,6 @@ export async function handler(req,res){
 }
 const server=http.createServer(handler);
 server.requestTimeout=150000;
-if(!process.env.VERCEL&&process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1]))server.listen(port,host,()=>console.log(`상황이음: http://127.0.0.1:${port}\n${aiStatus().label} · 종료: Ctrl+C`));
+if(!process.env.VERCEL&&process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1]))server.listen(port,host,()=>console.log(`상황바로: http://127.0.0.1:${port}\n${aiStatus().label} · 종료: Ctrl+C`));
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?`${port} 포트가 사용 중입니다. 기존 실행 창을 확인해 주세요.`:error.message);process.exitCode=1;});
+
