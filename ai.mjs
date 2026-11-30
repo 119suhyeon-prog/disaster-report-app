@@ -87,8 +87,17 @@ export async function createDraft(text,currentReport={},options={}){
     if(!env.OPENAI_API_KEY)throw new AIError('NOT_CONFIGURED','OpenAI API 키 미설정: 서버 환경변수 OPENAI_API_KEY를 설정해 주세요.');
     const administrative=serverManagedFields;
     const related=Object.fromEntries(Object.entries(current).filter(([key,value])=>value&&!administrative.has(key)));
-    const raw=await requestOpenAI({instructions,input:{text:incidentText(text),currentReport:related,referenceTime:(options.now||new Date()).toISOString(),timeZone:'Asia/Seoul'},outputSchema},env,options.fetch||fetch);
-    let result;try{result=validateAIOutput(raw,text,current);}catch(error){if(error instanceof AIError)throw error;throw new AIError('INVALID_RESPONSE','OpenAI 응답의 형식 또는 입력 근거가 올바르지 않습니다. 기존 초안을 유지했습니다.');}
+    const input={text:incidentText(text),currentReport:related,referenceTime:(options.now||new Date()).toISOString(),timeZone:'Asia/Seoul'};
+    const validate=raw=>{try{return validateAIOutput(raw,text,current);}catch(error){if(error instanceof AIError)throw error;throw new AIError('INVALID_RESPONSE','OpenAI 응답의 형식 또는 입력 근거가 올바르지 않습니다. 기존 초안을 유지했습니다.');}};
+    let raw=await requestOpenAI({instructions,input,outputSchema},env,options.fetch||fetch);
+    let result;
+    try{result=validate(raw);}
+    catch(error){
+      if(error.code!=='INVALID_RESPONSE')throw error;
+      const correction=`${instructions}\n이전 응답은 서버 검증을 통과하지 못했다. source는 input.text 또는 input.currentReport에 실제로 존재하는 하나의 연속된 부분 문자열을 글자·띄어쓰기·문장부호까지 바꾸지 말고 그대로 복사한다. 떨어진 여러 구절을 합치거나 요약·교정하지 않는다. 정확한 연속 근거를 고를 수 없는 필드는 value를 확인 중, source를 빈 문자열, status를 미확인, actionState를 해당 없음으로 반환한다.`;
+      raw=await requestOpenAI({instructions:correction,input,outputSchema},env,options.fetch||fetch);
+      result=validate(raw);
+    }
     result.mode='openai';for(const meta of Object.values(result.metadata))if(meta.origin==='onai')meta.origin='openai';return result;
   }
   if(!aiStatus(env).configured)throw new AIError('NOT_CONFIGURED','온AI 연결 미설정: 전산 담당자의 API 규격을 받아 서버 환경변수를 설정해 주세요.');
@@ -121,3 +130,4 @@ export async function createDraft(text,currentReport={},options={}){
     throw new AIError('CONNECTION_FAILED','온AI 연결에 실패했습니다. 서버 설정과 내부망 연결을 확인해 주세요.');
   }
 }
+
