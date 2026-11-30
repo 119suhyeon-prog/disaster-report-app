@@ -23,6 +23,28 @@ test('strict 구조화 출력에서 모든 속성을 required로 지정한다',(
 test('OpenAI 키 없으면 호출하지 않고 상태 오류를 반환한다',async()=>{
   let called=false;await assert.rejects(createDraft(text,{}, {env:{AI_PROVIDER:'openai'},fetch:()=>{called=true;}}),{code:'NOT_CONFIGURED'});assert.equal(called,false);
 });
+test('OpenAI 근거 검증 실패 시 엄격한 근거 지시로 한 번만 자동 재시도한다',async()=>{
+  const invalid=structuredClone(output);invalid.fields.overview.source='입력에 없는 요약 근거';
+  let calls=0,secondRequest;
+  const result=await createDraft(text,{}, {env,fetch:async(_url,options)=>{
+    calls++;
+    if(calls===2)secondRequest=JSON.parse(options.body);
+    const body=calls===1?invalid:output;
+    return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(body)}]}]}));
+  }});
+  assert.equal(calls,2);assert.equal(result.mode,'openai');
+  assert.match(secondRequest.instructions,/하나의 연속된 부분 문자열/);
+  assert.match(secondRequest.instructions,/source를 빈 문자열/);
+});
+test('OpenAI 근거 자동 재시도도 실패하면 기존 검증 오류를 반환한다',async()=>{
+  const invalid=structuredClone(output);invalid.fields.overview.source='입력에 없는 요약 근거';
+  let calls=0;
+  await assert.rejects(createDraft(text,{}, {env,fetch:async()=>{
+    calls++;
+    return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(invalid)}]}]}));
+  }}),{code:'INVALID_RESPONSE'});
+  assert.equal(calls,2);
+});
 test('인증 오류·과금 한도·잘린 응답·거부·시간초과를 안전하게 처리한다',async()=>{
   for(const [status,code]of [[401,'AUTH_FAILED'],[429,'RATE_LIMIT'],[500,'CONNECTION_FAILED']]){
     await assert.rejects(createDraft(text,{}, {env,fetch:async()=>new Response('secret upstream details',{status})}),error=>error.code===code&&!error.message.includes('secret'));
@@ -37,3 +59,4 @@ test('공개 배포에서 접속 코드 없이 공통 서명키와 허용 도메
   assert.throws(()=>deploymentConfig({PUBLIC_APP_URL:'http://example.test'}),/HTTPS/);
   assert.doesNotThrow(()=>deploymentConfig({VERCEL:'1',REVIEW_SIGNING_KEY:'b'.repeat(32),VERCEL_URL:'preview.example.test'}));
 });
+
